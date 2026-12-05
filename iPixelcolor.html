@@ -51,7 +51,7 @@ header.top{display:flex;align-items:center;gap:14px;justify-content:space-betwee
 #message{margin:0 0 14px;padding:10px 14px;border-radius:12px;background:#172034;color:#c9d5ee;font-size:14px;overflow-wrap:anywhere}
 #message.error{background:#3a1f29;color:#ffc4cc}#message.ok{background:#15302a;color:#b7f0d6}
 .stage{padding:14px;background:linear-gradient(#10151f,#0b0f17)}
-#led{display:block;width:100%;aspect-ratio:6/1;border-radius:8px;background:#05070b;image-rendering:auto}
+#led{display:block;width:100%;aspect-ratio:64/20;border-radius:8px;background:#05070b;image-rendering:auto}
 #led.drawable{cursor:crosshair;touch-action:none}
 .stage-meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--muted)}
 #progress{width:100%;height:6px;margin-top:10px;accent-color:var(--accent)}
@@ -98,7 +98,7 @@ footer{margin-top:26px;color:var(--muted);font-size:12px;line-height:1.7}
 <body>
 <main>
 <header class="top">
-  <div class="brand"><img src="./icons/ipixelcolor-192.png" alt=""><div><h1>iPixel Color</h1><span>96 × 16 LED panel studio</span></div></div>
+  <div class="brand"><img src="./icons/ipixelcolor-192.png" alt=""><div><h1>iPixel Color</h1><span>64 × 20 LED panel studio</span></div></div>
   <div class="row">
     <span class="pill" id="connPill" role="status">Disconnected</span>
     <button class="primary" id="connectBtn">Connect panel</button>
@@ -109,7 +109,7 @@ footer{margin-top:26px;color:var(--muted);font-size:12px;line-height:1.7}
 <div id="message" role="status" aria-live="polite">Preview works offline. To control the panel, open this page in Chrome or Edge over HTTPS (or localhost) and press Connect.</div>
 
 <section class="card stage" aria-label="Panel preview">
-  <canvas id="led" width="1152" height="192" aria-label="96 by 16 LED preview"></canvas>
+  <canvas id="led" width="768" height="240" aria-label="64 by 20 LED preview"></canvas>
   <progress id="progress" max="1" value="0" hidden></progress>
   <div class="stage-meta"><span id="previewLabel">Preview</span><span id="deviceLabel">No panel connected</span></div>
   <div class="quick">
@@ -218,10 +218,10 @@ footer{margin-top:26px;color:var(--muted);font-size:12px;line-height:1.7}
   <div class="card">
     <div class="row spread"><h2>Padel · 0 / 15 / 30 / 40</h2><label class="check"><input id="scoreAuto" type="checkbox" checked> Send on every change</label></div>
     <div class="score" style="margin-top:14px">
-      <div class="player"><label>Player 1</label><output id="p1">0</output><div class="row"><button data-score="p1" data-d="-1" aria-label="Player 1 minus">−</button><button data-score="p1" data-d="1" aria-label="Player 1 plus">+</button></div></div>
-      <div class="player"><label>Player 2</label><output id="p2">0</output><div class="row"><button data-score="p2" data-d="-1" aria-label="Player 2 minus">−</button><button data-score="p2" data-d="1" aria-label="Player 2 plus">+</button></div></div>
+      <div class="player"><label>Player 1</label><output id="p1">0</output><label>Games</label><output id="g1" style="font-size:30px">0</output><div class="row"><button data-score="p1" data-d="-1" aria-label="Player 1 minus">−</button><button data-score="p1" data-d="1" aria-label="Player 1 plus">+</button></div></div>
+      <div class="player"><label>Player 2</label><output id="p2">0</output><label>Games</label><output id="g2" style="font-size:30px">0</output><div class="row"><button data-score="p2" data-d="-1" aria-label="Player 2 minus">−</button><button data-score="p2" data-d="1" aria-label="Player 2 plus">+</button></div></div>
     </div>
-    <div class="actions"><button class="primary" id="sendScore" data-dev>Send score</button><button id="resetScore">Reset 0 : 0</button></div>
+    <div class="actions"><button class="primary" id="sendScore" data-dev>Send score</button><button id="resetScore">Reiniciar puntos y games</button></div>
   </div>
   <div class="card">
     <h2>Timer</h2><p class="muted small">Controls the panel's built-in stopwatch.</p>
@@ -319,7 +319,7 @@ footer{margin-top:26px;color:var(--muted);font-size:12px;line-height:1.7}
 <script>
 'use strict';
 const P = window.IPixel;
-const W = 96, H = 16;
+const W = 64, H = 20;
 const $ = id => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const hexToRgb = h => P.parseColor(h);
@@ -1123,28 +1123,64 @@ $('sendClock').onclick = async () => {
   if (ok) say('Clock mode on.', 'ok');
 };
 
-// ---------- SCORE & TIMER ----------
-const score = { p1: 0, p2: 0 };
-const sendScore = () => sendCommand(P.cmd.setScores(score.p1, score.p2), `score ${score.p1}:${score.p2}`);
-const sendScoreSoon = debounce(() => { if (connected() && $('scoreAuto').checked) sendScore(); }, 200);
-function updateScore() { $('p1').textContent = score.p1; $('p2').textContent = score.p2; store.set('score', score); sendScoreSoon(); }
+// ---------- SCORE & TIMER: pádel, punto de oro ----------
+const score = { p1: 0, p2: 0, g1: 0, g2: 0 };
 const padelPoints = [0, 15, 30, 40];
+// 3×5 pixel font: readable in two rows on the 64×20 panel.
+const scoreFont = {
+ '0':['111','101','101','101','111'], '1':['010','110','010','010','111'],
+ '2':['111','001','111','100','111'], '3':['111','001','111','001','111'],
+ '4':['101','101','111','001','001'], '5':['111','100','111','001','111'],
+ '6':['111','100','111','101','111'], '7':['111','001','010','010','010'],
+ '8':['111','101','111','101','111'], '9':['111','101','111','001','111'],
+ '-':['000','000','111','000','000']
+};
+function scoreText(str, x, y, color, scale = 1) {
+  for (const ch of String(str)) {
+    const rows = scoreFont[ch] || scoreFont['-'];
+    for (let yy = 0; yy < 5; yy++) for (let xx = 0; xx < 3; xx++)
+      if (rows[yy][xx] === '1') for (let sy = 0; sy < scale; sy++) for (let sx = 0; sx < scale; sx++)
+        setPx(x + xx * scale + sx, y + yy * scale + sy, color);
+    x += 4 * scale;
+  }
+}
+function drawPadelScore() {
+  clearFrame();
+  const red = [255, 65, 50], blue = [25, 145, 255], white = [190, 190, 190];
+  const left = String(score.p1), right = String(score.p2);
+  scoreText(left, 24 - left.length * 8, 0, red, 2);
+  scoreText(right, 48 - right.length * 8, 0, blue, 2);
+  // Lower row: games, one for each pair.
+  scoreText(score.g1, 20 - String(score.g1).length * 4, 14, red);
+  scoreText('-', 30, 14, white);
+  scoreText(score.g2, 44 - String(score.g2).length * 4, 14, blue);
+}
+async function sendScore() {
+  drawPadelScore();
+  fctx.putImageData(new ImageData(frame, W, H), 0, 0);
+  const bytes = await pngBytes(frameCanvas);
+  return sendWindows(P.buildWindows('png', bytes, 0), 'marcador de pádel');
+}
+const sendScoreSoon = debounce(() => { if (connected() && $('scoreAuto').checked) sendScore(); }, 250);
+function updateScore() {
+  $('p1').textContent = score.p1; $('p2').textContent = score.p2;
+  $('g1').textContent = score.g1; $('g2').textContent = score.g2;
+  store.set('score', score);
+  sendScoreSoon();
+}
 document.querySelectorAll('[data-score]').forEach(b => b.onclick = () => {
-  const k = b.dataset.score;
-  const current = padelPoints.indexOf(score[k]);
-  const index = current < 0 ? 0 : current;
-  score[k] = padelPoints[clamp(index + Number(b.dataset.d), 0, padelPoints.length - 1)];
+  const k = b.dataset.score, delta = Number(b.dataset.d);
+  const index = Math.max(0, padelPoints.indexOf(score[k]));
+  if (delta > 0 && score[k] === 40) {
+    score[k === 'p1' ? 'g1' : 'g2']++;
+    score.p1 = 0; score.p2 = 0;
+  } else score[k] = padelPoints[clamp(index + delta, 0, 3)];
   updateScore();
 });
-$('resetScore').onclick = () => { score.p1 = score.p2 = 0; updateScore(); };
+$('resetScore').onclick = () => { score.p1 = score.p2 = score.g1 = score.g2 = 0; updateScore(); };
 $('sendScore').onclick = sendScore;
 document.querySelectorAll('[data-timer]').forEach(b => b.onclick = () => sendCommand(P.cmd.setTimer(+b.dataset.timer), `timer ${b.textContent.toLowerCase()}`));
-renderers.score = () => {
-  clearFrame();
-  const a = quickStrip(String(score.p1).padStart(2, '0'), '#ff453a'), c = quickStrip(':', '#ffffff'), b = quickStrip(String(score.p2).padStart(2, '0'), '#0a84ff');
-  const x = Math.round((W - (a.w + c.w + b.w + 8)) / 2);
-  blitStrip(a, x); blitStrip(c, x + a.w + 4); blitStrip(b, x + a.w + c.w + 8);
-};
+renderers.score = drawPadelScore;
 
 // ---------- RHYTHM ----------
 const levels = Array(11).fill(0).map((_, i) => Math.round(7 + 6 * Math.sin(i * .9)));
@@ -1259,7 +1295,7 @@ if ('serviceWorker' in navigator && window.isSecureContext && /^https?:$/.test(l
   }
   $('speedOut').textContent = $('speed').value;
   const b = store.get('brightness', 80); $('brightness').value = b; $('brightnessOut').textContent = b + '%';
-  const sc = store.get('score', null); if (sc) { score.p1 = [0,15,30,40].includes(sc.p1) ? sc.p1 : 0; score.p2 = [0,15,30,40].includes(sc.p2) ? sc.p2 : 0; $('p1').textContent = score.p1; $('p2').textContent = score.p2; }
+  const sc = store.get('score', null); if (sc) { score.p1 = [0,15,30,40].includes(sc.p1) ? sc.p1 : 0; score.p2 = [0,15,30,40].includes(sc.p2) ? sc.p2 : 0; score.g1 = Math.max(0, Number(sc.g1) || 0); score.g2 = Math.max(0, Number(sc.g2) || 0); $('p1').textContent = score.p1; $('p2').textContent = score.p2; $('g1').textContent = score.g1; $('g2').textContent = score.g2; }
   const bp = store.get('bridgePanel', null); // last panel: connect by address, bleak finds it without a scan here
   if (bp && bp.address) { const o = new Option(`${bp.name || '(unnamed)'} · ${bp.address} · last used`, bp.address); o.dataset.name = bp.name || ''; $('bridgeDevice').append(o); $('bridgeDevice').value = bp.address; }
   if (location.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) $('bridgeUrl').value = `ws://${location.host}/ble`;
